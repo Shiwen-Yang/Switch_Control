@@ -94,6 +94,23 @@ class VirtualController:
         if self._current_macro:
             self.stop_macro(self._current_macro)
 
+    async def wait_until_connected(self, timeout: float | None = None) -> None:
+        """Wait until the console has accepted the controller.
+
+        Raises RuntimeError if the session crashes or stops first.
+        """
+        async def _wait():
+            while self.status.state != ConnectionState.CONNECTED:
+                if self.status.state in (ConnectionState.CRASHED, ConnectionState.STOPPED):
+                    raise RuntimeError(f"Controller {self.status.state.value}: {self.status.error}")
+                await asyncio.sleep(0.05)
+        await asyncio.wait_for(_wait(), timeout)
+
+    async def press(self, *buttons, down: float = 0.1, up: float = 0.1) -> None:
+        """Press buttons (names or Button values) and wait for it to finish."""
+        names = " ".join(getattr(b, "value", str(b)) for b in buttons)
+        await self.wait_for_macro(self.queue_macro(f"{names} {down}s\n{up}s"))
+
     async def wait_for_macro(self, macro_id: str) -> None:
         while macro_id not in self.status.finished_macros:
             await asyncio.sleep(0.01)

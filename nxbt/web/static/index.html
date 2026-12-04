@@ -11,7 +11,7 @@
         <header class="top-bar">
             <div class="top-bar-wrapper">
                 <div>
-                    <h1>NXBT</h1><div class="mono">v0.1.4</div>
+                    <h1>NXBT</h1><div class="mono">v1.0.0-dev</div>
                 </div>
                 <div id="status-indicator" class="hidden surface-lighter">
                     <div id="status-indicator-light" class="indicator-yellow"></div>
@@ -22,24 +22,20 @@
 
         <main>
             <section id="controller-selection">
-                <h1>Create a Controller</h1>
-                <div class="hidden surface controller-option" onclick="createJoyConL()">
-                    <div class="controller-option-img-wrapper">
-                        <img src="joyconl.svg" draggable="false">
-                    </div>
-                    Joy-Con (L)
-                </div>
-                <div class="surface controller-option" onclick="createProController()">
+                <h1>Choose your console</h1>
+                <div class="surface controller-option" id="create-switch2" onclick="createProController('switch2')">
                     <div class="controller-option-img-wrapper">
                         <img src="procon.svg" draggable="false">
                     </div>
-                    Pro Controller
+                    Switch 2
+                    <small>Native Pro Controller 2 (Bluetooth LE), with C / GL / GR.</small>
                 </div>
-                <div class="hidden surface controller-option" onclick="createJoyConR()">
+                <div class="surface controller-option" id="create-switch1" onclick="createProController('switch1')">
                     <div class="controller-option-img-wrapper">
-                        <img src="joyconr.svg" draggable="false">
+                        <img src="procon.svg" draggable="false">
                     </div>
-                    Joy-Con (R)
+                    Switch 1 / compatibility
+                    <small>Original Pro Controller (Bluetooth Classic). Works on Switch and Switch 2.</small>
                 </div>
             </section>
 
@@ -53,6 +49,7 @@
                     </div>
                 </div>
                 <div id="loader-text" class="surface-lighter">Loading</div>
+                <p id="pairing-hint" class="surface-lighter"></p>
                 <div class="text-section">
                     <h2>Tips</h2>
                     <h2 class="tip-box">1. First Time Connection</h2>
@@ -176,6 +173,10 @@
                                 <tr>
                                     <td>R & ZR</td>
                                     <td>8 & 9</td>
+                                </tr>
+                                <tr>
+                                    <td>C, GL & GR (Switch 2)</td>
+                                    <td>C, Q & E</td>
                                 </tr>
                             </tbody>
                         </table>

@@ -3,6 +3,12 @@
 /**********************************************/
 
 let NXBT_CONTROLLER_INDEX = false;
+let NXBT_CONSOLE = "switch2";
+const NXBT_TOKEN = new URLSearchParams(window.location.search).get("token");
+const PAIRING_HINTS = {
+    "switch2": "On the Switch 2, open Controllers and choose to pair a new controller.",
+    "switch1": "On the console, open Controllers > Change Grip/Order (on Switch 2: the controller pairing screen)."
+};
 let CONTROLLER_INDEX = false;
 let CONTROLLER_CONNECTED = false;
 let STATE = false;
@@ -28,6 +34,7 @@ const ControllerState = {
     RECONNECTING: "reconnecting",
     CONNECTED: "connected",
     CRASHED: "crashed",
+    STOPPED: "stopped",
 }
 
 const InputDevice = {
@@ -43,6 +50,10 @@ const ControllerType = {
 }
 
 const KEYMAP = {
+    // Switch 2 only
+    67: "C",
+    81: "GL",
+    69: "GR",
     // Left Stick
     87: "LS_UP",
     65: "LS_LEFT",
@@ -138,7 +149,14 @@ let INPUT_PACKET = {
     "Y": false,
     "X": false,
     "B": false,
-    "A": false
+    "A": false,
+    // Stick clicks from the keyboard
+    "LS_PRESS": false,
+    "RS_PRESS": false,
+    // Switch 2 only
+    "C": false,
+    "GL": false,
+    "GR": false
 }
 let INPUT_PACKET_OLD = JSON.parse(JSON.stringify(INPUT_PACKET));
 
@@ -190,7 +208,7 @@ let PRO_CONTROLLER_DISPLAY = {
 /* Socket.IO Functionality */
 /**********************************************/
 
-let socket = io();
+let socket = io({auth: {token: NXBT_TOKEN}});
 
 // Request to the state at 1Hz
 socket.emit('state');
@@ -377,11 +395,13 @@ function displayError(errorText) {
     }, 10000);
 }
 
-function createProController() {
+function createProController(console) {
+    NXBT_CONSOLE = console || NXBT_CONSOLE;
     HTML_CONTROLLER_SELECTION.classList.add('hidden');
     HTML_LOADER.classList.remove('hidden');
+    document.getElementById("pairing-hint").innerHTML = PAIRING_HINTS[NXBT_CONSOLE];
 
-    socket.emit('web_create_pro_controller');
+    socket.emit('web_create_pro_controller', NXBT_CONSOLE);
 }
 
 function shutdownController() {
@@ -391,7 +411,7 @@ function shutdownController() {
 }
 
 function recreateProController() {
-    socket.emit('create_pro_controller');
+    socket.emit('create_pro_controller', NXBT_CONSOLE);
 }
 
 function restartController() {
@@ -429,6 +449,8 @@ function updateStatusIndicator() {
             changeStatusIndicatorState("indicator-yellow", "RECONNECTING");
         } else if (controller_state === ControllerState.CRASHED) {
             changeStatusIndicatorState("indicator-red", "CRASHED");
+        } else if (controller_state === ControllerState.STOPPED) {
+            changeStatusIndicatorState("indicator-red", "STOPPED");
         }
     } else {
         changeStatusIndicatorState("indicator-red", "NO INPUT");
@@ -536,8 +558,9 @@ function updateGamepadInput() {
     INPUT_PACKET["ZL"] = gp["buttons"][6]["pressed"];
     INPUT_PACKET["ZR"] = gp["buttons"][7]["pressed"];
 
-    INPUT_PACKET["PLUS"] = gp["buttons"][8]["pressed"];
-    INPUT_PACKET["MINUS"] = gp["buttons"][9]["pressed"];
+    // Standard gamepad mapping: 8 = Back/Select, 9 = Start
+    INPUT_PACKET["MINUS"] = gp["buttons"][8]["pressed"];
+    INPUT_PACKET["PLUS"] = gp["buttons"][9]["pressed"];
 }
 
 function updateGamepadDisplay() {

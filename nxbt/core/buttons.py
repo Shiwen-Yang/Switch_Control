@@ -92,9 +92,11 @@ class InputState:
                 buttons.add(name)
         ls = packet.get("L_STICK") or {}
         rs = packet.get("R_STICK") or {}
-        if ls.get("PRESSED"):
+        # Gamepads report stick clicks as L_STICK.PRESSED, the keyboard
+        # mapping as top-level LS_PRESS / RS_PRESS.
+        if ls.get("PRESSED") or packet.get("LS_PRESS"):
             buttons.add(Button.L_STICK_PRESS)
-        if rs.get("PRESSED"):
+        if rs.get("PRESSED") or packet.get("RS_PRESS"):
             buttons.add(Button.R_STICK_PRESS)
         return cls(
             buttons=frozenset(buttons),

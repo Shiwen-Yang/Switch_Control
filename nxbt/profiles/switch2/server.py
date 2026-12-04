@@ -204,6 +204,9 @@ class Switch2Profile:
         self._disconnected.clear()
         connection.on(connection.EVENT_DISCONNECTION, lambda *_: self._disconnected.set())
         connection.on(connection.EVENT_CONNECTION_ENCRYPTION_CHANGE, self._on_encryption)
+        connection.on(connection.EVENT_CONNECTION_PARAMETERS_UPDATE,
+                      lambda *_: logger.info("Connection interval now %.2f ms",
+                                             connection.parameters.connection_interval))
         peer = connection.peer_address.to_string(with_type_qualifier=False)
         self.controller.set_state(ConnectionState.CONNECTING, console=peer)
         logger.info("Console %s connected (interval %.2f ms)", peer,

@@ -1,161 +1,130 @@
+"""NXBT webapp: aiohttp + Socket.IO on the same asyncio loop as Bumble."""
+from __future__ import annotations
+
+import hmac
 import json
-import os
-from threading import RLock
-import time
+import logging
+import secrets
+import ssl
+from pathlib import Path
 from socket import gethostname
 
-from .cert import generate_cert
-from ..nxbt import Nxbt, PRO_CONTROLLER
-from flask import Flask, render_template, request
-from flask_socketio import SocketIO, emit
-import eventlet
+import socketio
+from aiohttp import web
+
+from ..core import InputState, MacroError
+from ..radio import state_dir
+from ..runtime import Console, RadioBusy, Runtime
+
+logger = logging.getLogger(__name__)
+STATIC = Path(__file__).parent / "static"
 
 
-app = Flask(__name__,
-            static_url_path='',
-            static_folder='static',)
-nxbt = Nxbt()
+def create_app(runtime: Runtime, token: str | None = None) -> web.Application:
+    """Build the web application. When ``token`` is set, the page and the
+    socket both require it (``/?token=...``)."""
+    sio = socketio.AsyncServer(async_mode="aiohttp")
+    app = web.Application()
+    sio.attach(app)
+    owners: dict[str, int] = {}  # socket id -> controller index it created
 
-# Configuring/retrieving secret key
-secrets_path = os.path.join(
-    os.path.dirname(__file__), "secrets.txt"
-)
-if not os.path.isfile(secrets_path):
-    secret_key = os.urandom(24).hex()
-    with open(secrets_path, "w") as f:
-        f.write(secret_key)
-else:
-    secret_key = None
-    with open(secrets_path, "r") as f:
-        secret_key = f.read()
-app.config['SECRET_KEY'] = secret_key
+    def token_ok(value: str | None) -> bool:
+        return token is None or (value is not None and hmac.compare_digest(value, token))
 
-# Starting socket server with Flask app
-sio = SocketIO(app, cookie=False)
+    async def index(request: web.Request) -> web.StreamResponse:
+        if not token_ok(request.query.get("token")):
+            return web.Response(status=401, text="Missing or wrong token. Use the URL printed "
+                                                 "by 'nxbt serve'.")
+        return web.FileResponse(STATIC / "index.html")
 
-user_info_lock = RLock()
-USER_INFO = {}
+    app.router.add_get("/", index)
+    app.router.add_static("/", STATIC, show_index=False)
 
+    @sio.event
+    async def connect(sid, environ, auth):
+        if not token_ok((auth or {}).get("token")):
+            raise socketio.exceptions.ConnectionRefusedError("unauthorized")
 
-@app.route('/')
-def index():
-    return render_template('index.html')
+    @sio.event
+    async def disconnect(sid, *_):
+        # Closing the page shuts its controller down, as in NXBT 0.x.
+        index = owners.pop(sid, None)
+        if index is not None:
+            await runtime.shutdown(index)
 
+    @sio.on("state")
+    async def on_state(sid):
+        await sio.emit("state", runtime.state(), to=sid)
 
-@sio.on('connect')
-def on_connect():
-    with user_info_lock:
-        USER_INFO[request.sid] = {}
-
-
-@sio.on('state')
-def on_state():
-    state_proxy = nxbt.state.copy()
-    state = {}
-    for controller in state_proxy.keys():
-        state[controller] = state_proxy[controller].copy()
-    emit('state', state)
-
-
-@sio.on('disconnect')
-def on_disconnect():
-    print("Disconnected")
-    with user_info_lock:
+    async def create(sid, console=None):
         try:
-            index = USER_INFO[request.sid]["controller_index"]
-            nxbt.remove_controller(index)
+            index = await runtime.create(console or Console.SWITCH2)
+        except (RadioBusy, ValueError) as e:
+            await sio.emit("error", str(e), to=sid)
+            return
+        owners[sid] = index
+        await sio.emit("create_pro_controller", index, to=sid)
+
+    sio.on("web_create_pro_controller", create)
+    sio.on("create_pro_controller", create)
+
+    @sio.on("shutdown")
+    async def on_shutdown(sid, index):
+        await runtime.shutdown(int(index))
+        if owners.get(sid) == int(index):
+            owners.pop(sid)
+
+    @sio.on("input")
+    async def on_input(sid, message):
+        index, packet = json.loads(message)
+        try:
+            runtime.controller(index).set_direct_input(InputState.from_web_packet(packet))
         except KeyError:
             pass
 
+    @sio.on("macro")
+    async def on_macro(sid, message):
+        index, macro = json.loads(message)
+        try:
+            runtime.controller(index).queue_macro(macro)
+        except MacroError as e:
+            await sio.emit("error", f"Macro error: {e}", to=sid)
+        except KeyError:
+            await sio.emit("error", "No such controller", to=sid)
 
-@sio.on('shutdown')
-def on_shutdown(index):
-    nxbt.remove_controller(index)
+    async def on_cleanup(_app):
+        await runtime.close()
 
-
-@sio.on('web_create_pro_controller')
-def on_create_controller():
-    print("Create Controller")
-
-    try:
-        reconnect_addresses = nxbt.get_switch_addresses()
-        index = nxbt.create_controller(PRO_CONTROLLER, reconnect_address=reconnect_addresses)
-
-        with user_info_lock:
-            USER_INFO[request.sid]["controller_index"] = index
-
-        emit('create_pro_controller', index)
-    except Exception as e:
-        emit('error', str(e))
+    app.on_cleanup.append(on_cleanup)
+    return app
 
 
-@sio.on('input')
-def handle_input(message):
-    # print("Webapp Input", time.perf_counter())
-    message = json.loads(message)
-    index = message[0]
-    input_packet = message[1]
-    nxbt.set_controller_input(index, input_packet)
+def ssl_context(cert_dir: Path | None = None) -> ssl.SSLContext:
+    from .cert import generate_cert
+    cert_dir = cert_dir or state_dir()
+    cert_path, key_path = cert_dir / "cert.pem", cert_dir / "key.pem"
+    if not cert_path.is_file() or not key_path.is_file():
+        logger.warning("Generating a self-signed certificate (%s). Fine for your own "
+                       "network, not for anything public.", cert_path)
+        cert, key = generate_cert(gethostname())
+        cert_path.write_bytes(cert)
+        key_path.write_bytes(key)
+    ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ctx.load_cert_chain(cert_path, key_path)
+    return ctx
 
 
-@sio.on('macro')
-def handle_macro(message):
-    message = json.loads(message)
-    index = message[0]
-    macro = message[1]
-    nxbt.macro(index, macro)
-
-
-def start_web_app(ip='0.0.0.0', port=8000, usessl=False, cert_path=None):
-    if usessl:
-        if cert_path is None:
-            # Store certs in the package directory
-            cert_path = os.path.join(
-                os.path.dirname(__file__), "cert.pem"
-            )
-            key_path = os.path.join(
-                os.path.dirname(__file__), "key.pem"
-            )
-        else:
-            # If specified, store certs at the user's preferred location
-            cert_path = os.path.join(
-                cert_path, "cert.pem"
-            )
-            key_path = os.path.join(
-                cert_path, "key.pem"
-            )
-        if not os.path.isfile(cert_path) or not os.path.isfile(key_path):
-            print(
-                "\n"
-                "-----------------------------------------\n"
-                "---------------->WARNING<----------------\n"
-                "The NXBT webapp is being run with self-\n"
-                "signed SSL certificates for use on your\n"
-                "local network.\n"
-                "\n"
-                "These certificates ARE NOT safe for\n"
-                "production use. Please generate valid\n"
-                "SSL certificates if you plan on using the\n"
-                "NXBT webapp anywhere other than your own\n"
-                "network.\n"
-                "-----------------------------------------\n"
-                "\n"
-                "The above warning will only be shown once\n"
-                "on certificate generation."
-                "\n"
-            )
-            print("Generating certificates...")
-            cert, key = generate_cert(gethostname())
-            with open(cert_path, "wb") as f:
-                f.write(cert)
-            with open(key_path, "wb") as f:
-                f.write(key)
-
-        eventlet.wsgi.server(eventlet.wrap_ssl(eventlet.listen((ip, port)),
-            certfile=cert_path, keyfile=key_path), app)
-    else:
-        eventlet.wsgi.server(eventlet.listen((ip, port)), app)
-
-
-if __name__ == "__main__":
-    start_web_app()
+def serve(runtime: Runtime, host: str = "127.0.0.1", port: int = 8000,
+          use_ssl: bool = False, token: str | None = None) -> None:
+    exposed = host not in ("127.0.0.1", "localhost", "::1")
+    if exposed and token is None:
+        token = secrets.token_urlsafe(16)
+    app = create_app(runtime, token)
+    scheme = "https" if use_ssl else "http"
+    shown_host = gethostname() if host in ("0.0.0.0", "::") else host
+    url = f"{scheme}://{shown_host}:{port}/" + (f"?token={token}" if token else "")
+    print(f"\nNXBT webapp: {url}\n")
+    if exposed:
+        print("Anyone with this URL can control your console. Keep the token private.\n")
+    web.run_app(app, host=host, port=port, ssl_context=ssl_context() if use_ssl else None,
+                print=None)
