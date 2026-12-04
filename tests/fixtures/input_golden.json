@@ -1,0 +1,238 @@
+{
+"sticks": [
+{
+"stick": "L_STICK",
+"x": 0,
+"y": 0,
+"bytes": [
+111,
+200,
+119
+]
+},
+{
+"stick": "L_STICK",
+"x": 1,
+"y": 0,
+"bytes": [
+92,
+206,
+119
+]
+},
+{
+"stick": "L_STICK",
+"x": -1,
+"y": 0,
+"bytes": [
+181,
+194,
+119
+]
+},
+{
+"stick": "L_STICK",
+"x": 0,
+"y": 1,
+"bytes": [
+111,
+88,
+211
+]
+},
+{
+"stick": "L_STICK",
+"x": 0,
+"y": -1,
+"bytes": [
+111,
+216,
+20
+]
+},
+{
+"stick": "L_STICK",
+"x": 0.5,
+"y": -0.25,
+"bytes": [
+102,
+11,
+95
+]
+},
+{
+"stick": "L_STICK",
+"x": -0.73,
+"y": 0.9,
+"bytes": [
+65,
+36,
+202
+]
+},
+{
+"stick": "R_STICK",
+"x": 0,
+"y": 0,
+"bytes": [
+22,
+216,
+125
+]
+},
+{
+"stick": "R_STICK",
+"x": 1,
+"y": 0,
+"bytes": [
+156,
+221,
+125
+]
+},
+{
+"stick": "R_STICK",
+"x": -1,
+"y": 0,
+"bytes": [
+36,
+210,
+125
+]
+},
+{
+"stick": "R_STICK",
+"x": 0,
+"y": 1,
+"bytes": [
+22,
+56,
+220
+]
+},
+{
+"stick": "R_STICK",
+"x": 0,
+"y": -1,
+"bytes": [
+22,
+40,
+30
+]
+},
+{
+"stick": "R_STICK",
+"x": 0.5,
+"y": -0.25,
+"bytes": [
+217,
+234,
+101
+]
+},
+{
+"stick": "R_STICK",
+"x": -0.73,
+"y": 0.9,
+"bytes": [
+191,
+195,
+210
+]
+}
+],
+"macro_buttons": [
+{
+"line": "A 0.1s",
+"bytes": [
+8,
+0,
+0
+]
+},
+{
+"line": "B Y X 0.1s",
+"bytes": [
+7,
+0,
+0
+]
+},
+{
+"line": "MINUS 0.1s",
+"bytes": [
+0,
+1,
+0
+]
+},
+{
+"line": "PLUS 0.1s",
+"bytes": [
+0,
+2,
+0
+]
+},
+{
+"line": "HOME CAPTURE L_STICK_PRESS R_STICK_PRESS 0.1s",
+"bytes": [
+0,
+60,
+0
+]
+},
+{
+"line": "DPAD_UP DPAD_DOWN DPAD_LEFT DPAD_RIGHT 0.1s",
+"bytes": [
+0,
+0,
+15
+]
+},
+{
+"line": "L ZL R ZR 0.1s",
+"bytes": [
+192,
+0,
+192
+]
+},
+{
+"line": "JCL_SR JCL_SL JCR_SR JCR_SL 0.1s",
+"bytes": [
+48,
+0,
+48
+]
+}
+],
+"loops": [
+{
+"macro": "A 0.1s\n0.1s\nLOOP 3\n    B 0.1s\n    LOOP 2\n        X 0.1s\nY 0.2s\n",
+"parsed": [
+"A 0.1s",
+"0.1s",
+"B 0.1s",
+"X 0.1s",
+"X 0.1s",
+"B 0.1s",
+"X 0.1s",
+"X 0.1s",
+"B 0.1s",
+"X 0.1s",
+"X 0.1s",
+"Y 0.2s"
+]
+},
+{
+"macro": "# comment\n\nLOOP 2\n\tA 0.1s\n\t0.2s\n",
+"parsed": [
+"A 0.1s",
+"0.2s",
+"A 0.1s",
+"0.2s"
+]
+}
+]
+}

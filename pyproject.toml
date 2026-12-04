@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nxbt"
+dynamic = ["version"]
+description = "Control a Nintendo Switch or Switch 2 from your browser by emulating a controller over Bluetooth."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "bumble>=0.0.236",
+    "aiohttp>=3.9",
+    "python-socketio>=5.11",
+    "cryptography>=42",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "playwright>=1.40"]
+
+[project.scripts]
+nxbt = "nxbt.__main__:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "nxbt.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["nxbt*"]
+
+[tool.setuptools.package-data]
+"nxbt.profiles.switch1" = ["*.xml"]
+"nxbt.web" = ["templates/*", "static/**/*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
