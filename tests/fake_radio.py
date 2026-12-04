@@ -16,8 +16,9 @@ class FakeRadio:
 
     def device(self, config: DeviceConfiguration, address: str) -> Device:
         self.n += 1
-        ctrl = Controller(f"C{self.n}", link=self.link, public_address=address)
-        config.address = Address(address)
+        public = Address(address, Address.PUBLIC_DEVICE_ADDRESS)
+        ctrl = Controller(f"C{self.n}", link=self.link, public_address=public)
+        config.address = public
         return Device(config=config, host=Host(ctrl, AsyncPipeSink(ctrl)))
 
 
