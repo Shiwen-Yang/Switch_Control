@@ -41,6 +41,15 @@ class Runtime:
         self._profile_kwargs = profile_kwargs or {}
         self._next_index = 0
         self.sessions: dict[int, tuple[Console, VirtualController, asyncio.Task]] = {}
+        # Called (with no arguments) whenever state() may have changed.
+        self.on_change: Callable[[], None] | None = None
+
+    def _changed(self, *_):
+        if self.on_change:
+            try:
+                self.on_change()
+            except Exception:
+                logger.exception("on_change callback failed")
 
     def state(self) -> dict:
         return {str(i): {**vc.status.as_dict(), "console": console.value}
@@ -57,9 +66,10 @@ class Runtime:
                             "Shut it down first.")
         index = self._next_index
         self._next_index += 1
-        vc = VirtualController()
+        vc = VirtualController(on_status=self._changed)
         task = asyncio.get_running_loop().create_task(self._run(console, vc, reconnect))
         self.sessions[index] = (console, vc, task)
+        self._changed()
         return index
 
     async def shutdown(self, index: int) -> None:
@@ -73,6 +83,7 @@ class Runtime:
         except (asyncio.CancelledError, Exception):
             pass
         vc.set_state(ConnectionState.STOPPED)
+        self._changed()
 
     async def close(self) -> None:
         for index in list(self.sessions):

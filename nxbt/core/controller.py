@@ -60,10 +60,15 @@ class VirtualController:
         self._cancelled: set[str] = set()
         self._cancel_event = asyncio.Event()
         self._on_status = on_status
+        # Set whenever the effective input may have changed, so profiles can
+        # send a report right away instead of waiting for the next tick.
+        self.input_changed = asyncio.Event()
 
     # -- input -----------------------------------------------------------
     def set_direct_input(self, state: InputState) -> None:
-        self._direct = state
+        if state != self._direct:
+            self._direct = state
+            self.input_changed.set()
 
     def current(self) -> InputState:
         """Direct input wins over macros, as in NXBT 0.x."""
@@ -131,6 +136,7 @@ class VirtualController:
                     if macro_id in self._cancelled:
                         break
                     self._macro_state = step.state
+                    self.input_changed.set()
                     deadline += step.duration
                     try:
                         await asyncio.wait_for(self._cancel_event.wait(),
@@ -139,6 +145,7 @@ class VirtualController:
                         pass
             finally:
                 self._macro_state = None
+                self.input_changed.set()
                 self._current_macro = None
                 self._finish(macro_id)
 

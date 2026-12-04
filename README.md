@@ -29,8 +29,11 @@ browser and play with your keyboard or any gamepad, or run macros.
 ## Quick start
 
 ```bash
-pip install nxbt
+pip install "nxbt[fast]"
 ```
+
+(`[fast]` adds uvloop for steadier timing on Linux and macOS. Plain
+`pip install nxbt` works too.)
 
 Check that your radio works (Linux built-in adapter shown; use `usb:0` for a
 dongle):

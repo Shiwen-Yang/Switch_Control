@@ -18,6 +18,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "playwright>=1.40"]
+# Lower timer jitter for the 5 ms report loop. Linux/macOS only.
+fast = ["uvloop>=0.19; sys_platform != 'win32'"]
 
 [project.scripts]
 nxbt = "nxbt.__main__:main"

@@ -11,9 +11,8 @@ from bumble import hid, sdp
 from bumble.core import UUID, PhysicalTransport
 from bumble.device import Connection, Device, DeviceConfiguration
 
-from ...core.buttons import Button, InputState
 from ...core.controller import ConnectionState, VirtualController
-from ...radio import controller_address, state_dir
+from ...radio import controller_address, link_backlog, state_dir, wait_any
 from .protocol import ControllerType, Switch1Protocol
 
 logger = logging.getLogger(__name__)
@@ -30,6 +29,25 @@ DEVICE_NAMES = {
 PRE_PAIR_INTERVAL = 1.0      # before the console says anything
 PAIRING_INTERVAL = 1 / 15    # console answers slowly while setting us up
 REPORT_INTERVAL = 0.015      # a real Pro Controller sends 0x30 every 15 ms
+MIN_REPORT_GAP = 0.008       # on input change, send early but not above ~125 Hz
+MAX_BACKLOG = 2              # skip an input report if this many packets are queued
+
+
+class _SkipStats:
+    """Counts reports dropped for backpressure; logs once a second."""
+
+    def __init__(self):
+        self.count = 0
+        self.since = None
+
+    def skip(self, now: float) -> None:
+        self.count += 1
+        if self.since is None:
+            self.since = now
+        elif now - self.since >= 1.0:
+            logger.debug("Radio backlog: skipped %d input reports in %.1f s",
+                         self.count, now - self.since)
+            self.count, self.since = 0, None
 
 
 def load_sdp_record(path: Path | None = None) -> list[sdp.ServiceAttribute]:
@@ -225,24 +243,34 @@ class Switch1Profile:
         else:
             self.controller.set_state(ConnectionState.CONNECTING, console=self.connection_address)
         loop = asyncio.get_running_loop()
-        next_tick = loop.time()
+        changed = self.controller.input_changed
+        stats = _SkipStats()
+        last_sent = 0.0
         while not self._closed.is_set():
-            state = self.controller.current()
-            try:
-                self.hid.send_data(self.protocol.input_report(state))
-            except Exception:  # channel went away between checks
-                break
+            paired = self.protocol.paired
+            if paired and link_backlog(self.device, conn) >= MAX_BACKLOG:
+                stats.skip(loop.time())  # radio is behind: drop, newest state goes next
+            else:
+                changed.clear()
+                try:
+                    self.hid.send_data(self.protocol.input_report(self.controller.current()))
+                except Exception:  # channel went away between checks
+                    break
+                last_sent = loop.time()
             if not self._received_any:
                 interval = PRE_PAIR_INTERVAL
-            elif not self.protocol.paired:
+            elif not paired:
                 interval = PAIRING_INTERVAL
             else:
                 interval = REPORT_INTERVAL
-            next_tick = max(next_tick + interval, loop.time())
-            try:
-                await asyncio.wait_for(self._closed.wait(), next_tick - loop.time())
-            except asyncio.TimeoutError:
-                pass
+            # Keep-alive cadence, but once paired, send as soon as the input
+            # changes (no faster than MIN_REPORT_GAP).
+            if paired:
+                await wait_any(self._closed, timeout=last_sent + MIN_REPORT_GAP - loop.time())
+                await wait_any(self._closed, changed,
+                               timeout=last_sent + interval - loop.time())
+            else:
+                await wait_any(self._closed, timeout=last_sent + interval - loop.time())
         logger.info("Console disconnected")
         self.controller.set_state(ConnectionState.RECONNECTING)
 

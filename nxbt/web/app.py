@@ -1,6 +1,7 @@
 """NXBT webapp: aiohttp + Socket.IO on the same asyncio loop as Bumble."""
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import logging
@@ -13,7 +14,7 @@ import socketio
 from aiohttp import web
 
 from ..core import InputState, MacroError
-from ..radio import state_dir
+from ..radio import new_event_loop, state_dir
 from ..runtime import Console, RadioBusy, Runtime
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,23 @@ def create_app(runtime: Runtime, token: str | None = None) -> web.Application:
         if index is not None:
             await runtime.shutdown(index)
 
+    # Push state to every page when it changes. Coalesced: a burst of
+    # changes in one loop iteration sends one message with the latest state.
+    push_pending = False
+
+    async def push_state():
+        nonlocal push_pending
+        push_pending = False
+        await sio.emit("state", runtime.state())
+
+    def on_change():
+        nonlocal push_pending
+        if not push_pending:
+            push_pending = True
+            asyncio.get_running_loop().create_task(push_state())
+
+    runtime.on_change = on_change
+
     @sio.on("state")
     async def on_state(sid):
         await sio.emit("state", runtime.state(), to=sid)
@@ -76,7 +94,7 @@ def create_app(runtime: Runtime, token: str | None = None) -> web.Application:
 
     @sio.on("input")
     async def on_input(sid, message):
-        index, packet = json.loads(message)
+        index, packet = _unpack(message)
         try:
             runtime.controller(index).set_direct_input(InputState.from_web_packet(packet))
         except KeyError:
@@ -84,7 +102,7 @@ def create_app(runtime: Runtime, token: str | None = None) -> web.Application:
 
     @sio.on("macro")
     async def on_macro(sid, message):
-        index, macro = json.loads(message)
+        index, macro = _unpack(message)
         try:
             runtime.controller(index).queue_macro(macro)
         except MacroError as e:
@@ -97,6 +115,14 @@ def create_app(runtime: Runtime, token: str | None = None) -> web.Application:
 
     app.on_cleanup.append(on_cleanup)
     return app
+
+
+def _unpack(message):
+    """``[index, payload]`` as a native array, or JSON-encoded (NXBT 0.x clients)."""
+    if isinstance(message, str):
+        message = json.loads(message)
+    index, payload = message
+    return index, payload
 
 
 def ssl_context(cert_dir: Path | None = None) -> ssl.SSLContext:
@@ -127,4 +153,4 @@ def serve(runtime: Runtime, host: str = "127.0.0.1", port: int = 8000,
     if exposed:
         print("Anyone with this URL can control your console. Keep the token private.\n")
     web.run_app(app, host=host, port=port, ssl_context=ssl_context() if use_ssl else None,
-                print=None)
+                print=None, loop=new_event_loop())

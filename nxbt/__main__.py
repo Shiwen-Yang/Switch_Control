@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import logging
 import sys
 
-from .radio import DEFAULT_TRANSPORT
+from .radio import DEFAULT_TRANSPORT, new_event_loop
 
 TRANSPORT_HELP = ("Bumble HCI transport. Linux built-in adapter: hci-socket:0 (needs root "
                   "and the adapter released from BlueZ); USB dongle on any OS: usb:0. "
@@ -38,7 +37,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "probe":
         try:
-            return asyncio.run(_probe(args.transport))
+            loop = new_event_loop()
+            try:
+                return loop.run_until_complete(_probe(args.transport))
+            finally:
+                loop.close()
         except Exception as e:  # noqa: BLE001 - show a readable message
             print(f"Could not open {args.transport}: {e}\n\n"
                   "Linux built-in adapter: run as root and release it from BlueZ first\n"

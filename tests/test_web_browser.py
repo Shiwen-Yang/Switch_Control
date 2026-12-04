@@ -54,14 +54,20 @@ async def test_pair_and_press_a_from_the_browser(tmp_path, monkeypatch):
             for sub in ((0x02,), (0x03, 0x30), (0x48, 0x01), (0x30, 0x01)):
                 await console.ask(*sub)
 
+            loop = asyncio.get_running_loop()
+            t_paired = loop.time()
             await page.wait_for_selector("#controller-config:not(.hidden)", timeout=5000)
-            await page.keyboard.down("l")  # L key = A button
+            # Pushed state + 300 ms "connected" message; polling took up to ~2 s.
+            assert loop.time() - t_paired < 1.0
+
+            # Keyboard input is sent from the key handler, not the next frame.
             vc = runtime.controller(0)
-            for _ in range(50):
-                if Button.A in vc.current().buttons:
-                    break
-                await asyncio.sleep(0.02)
+            t0 = loop.time()
+            await page.keyboard.down("l")  # L key = A button
+            while Button.A not in vc.current().buttons and loop.time() - t0 < 1:
+                await asyncio.sleep(0.001)
             assert Button.A in vc.current().buttons
+            assert loop.time() - t0 < 0.05, f"{(loop.time() - t0) * 1000:.0f} ms"
             while not console.reports.empty():  # drop the backlog from before the press
                 console.reports.get_nowait()
             for _ in range(50):

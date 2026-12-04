@@ -158,7 +158,7 @@ let INPUT_PACKET = {
     "GL": false,
     "GR": false
 }
-let INPUT_PACKET_OLD = JSON.parse(JSON.stringify(INPUT_PACKET));
+let INPUT_PACKET_OLD_JSON = JSON.stringify(INPUT_PACKET);
 
 let PRO_CONTROLLER_DISPLAY = {
     // Sticks
@@ -208,7 +208,8 @@ let PRO_CONTROLLER_DISPLAY = {
 /* Socket.IO Functionality */
 /**********************************************/
 
-let socket = io({auth: {token: NXBT_TOKEN}});
+// WebSocket only: skip the HTTP long-polling handshake.
+let socket = io({auth: {token: NXBT_TOKEN}, transports: ["websocket"]});
 
 // Request to the state at 1Hz
 socket.emit('state');
@@ -216,8 +217,12 @@ let stateInterval = setInterval(function() {
     socket.emit('state');
 }, 1000);
 
+// The server pushes state on every change; the poll above is a fallback.
 socket.on('state', function(state) {
     STATE = state;
+    if (checkForLoadInterval) {
+        checkForLoad();
+    }
 });
 
 socket.on('connect', function() {
@@ -228,6 +233,7 @@ checkForLoadInterval = false;
 socket.on('create_pro_controller', function(index) {
     NXBT_CONTROLLER_INDEX = index;
     checkForLoadInterval = setInterval(checkForLoad, 1000);
+    checkForLoad();
 });
 
 socket.on('error', function(errorMessage) {
@@ -258,6 +264,11 @@ function globalKeydownHandler(evt) {
         evt.preventDefault();
     }
 
+    // Holding a key fires repeats; the state hasn't changed.
+    if (evt.repeat) {
+        return;
+    }
+
     if (Object.keys(KEYMAP).indexOf(JSON.stringify(evt.keyCode)) > -1) {
         control = KEYMAP[evt.keyCode];
         if (LEFT_STICK.indexOf(control) > -1) {
@@ -267,6 +278,9 @@ function globalKeydownHandler(evt) {
         } else {
             INPUT_PACKET[control] = true;
         }
+        // Send now instead of on the next animation frame.
+        updateKeyboardSticks();
+        sendInputIfChanged();
     }
 }
 document.onkeydown = globalKeydownHandler;
@@ -288,6 +302,8 @@ function globalKeyupHandler(evt) {
         } else {
             INPUT_PACKET[control] = false;
         }
+        updateKeyboardSticks();
+        sendInputIfChanged();
     }
 }
 document.onkeyup = globalKeyupHandler;
@@ -424,16 +440,18 @@ function checkForLoad() {
         controller_state = STATE[NXBT_CONTROLLER_INDEX].state
         HTML_LOADER_TEXT.innerHTML = controller_state;
 
-        if (controller_state === ControllerState.CONNECTED) {
-            // Show the connected message for 1 second
+        if (controller_state === ControllerState.CONNECTED && checkForLoadInterval) {
+            clearInterval(checkForLoadInterval);
+            checkForLoadInterval = false;
+            // Show the connected message briefly
             setTimeout(function() {
-                clearInterval(checkForLoadInterval);
                 HTML_LOADER.classList.add('hidden');
                 HTML_CONTROLLER_CONFIG.classList.remove('hidden');
                 HTML_STATUS_INDICATOR.classList.remove('hidden');
                 setInterval(updateStatusIndicator, 1000);
+                INPUT_ACTIVE = true;
                 eventLoop();
-            }, 1000);
+            }, 300);
         }
     }
 }
@@ -590,6 +608,61 @@ function updateGamepadDisplay() {
     }
 }
 
+let INPUT_ACTIVE = false;
+
+// Derive keyboard stick deflection from the held direction keys.
+function updateKeyboardSticks() {
+    // Left stick
+    lXValue = 0
+    lYValue = 0
+    if (INPUT_PACKET["L_STICK"]["LS_LEFT"]) {
+        lXValue -= 100
+    }
+    if (INPUT_PACKET["L_STICK"]["LS_RIGHT"]) {
+        lXValue += 100
+    }
+    if (INPUT_PACKET["L_STICK"]["LS_UP"]) {
+        lYValue += 100
+    }
+    if (INPUT_PACKET["L_STICK"]["LS_DOWN"]) {
+        lYValue -= 100
+    }
+    INPUT_PACKET["L_STICK"]["X_VALUE"] = lXValue
+    INPUT_PACKET["L_STICK"]["Y_VALUE"] = lYValue
+
+    // Right stick
+    rXValue = 0
+    rYValue = 0
+    if (INPUT_PACKET["R_STICK"]["RS_LEFT"]) {
+        rXValue -= 100
+    }
+    if (INPUT_PACKET["R_STICK"]["RS_RIGHT"]) {
+        rXValue += 100
+    }
+    if (INPUT_PACKET["R_STICK"]["RS_UP"]) {
+        rYValue += 100
+    }
+    if (INPUT_PACKET["R_STICK"]["RS_DOWN"]) {
+        rYValue -= 100
+    }
+    INPUT_PACKET["R_STICK"]["X_VALUE"] = rXValue
+    INPUT_PACKET["R_STICK"]["Y_VALUE"] = rYValue
+}
+
+// Only send packet if it's not a duplicate of previous.
+// We can do this since NXBT will hold the previously sent value
+// until we send it a new one.
+function sendInputIfChanged() {
+    if (!INPUT_ACTIVE) {
+        return;
+    }
+    let packet = JSON.stringify(INPUT_PACKET);
+    if (packet !== INPUT_PACKET_OLD_JSON) {
+        socket.emit('input', [NXBT_CONTROLLER_INDEX, INPUT_PACKET]);
+        INPUT_PACKET_OLD_JSON = packet;
+    }
+}
+
 let timeOld = false;
 let frequency = (1/120) * 1000;
 let useRAF = true;
@@ -597,41 +670,7 @@ function eventLoop() {
     // Update x/y ratio for the sticks based on
     // pressed buttons if we're using a keyboard
     if (INPUT_DEVICE == InputDevice.KEYBOARD) {
-        // Calculating left x/y stick values
-        lXValue = 0
-        lYValue = 0
-        if (INPUT_PACKET["L_STICK"]["LS_LEFT"]) {
-            lXValue -= 100
-        }
-        if (INPUT_PACKET["L_STICK"]["LS_RIGHT"]) {
-            lXValue += 100
-        }
-        if (INPUT_PACKET["L_STICK"]["LS_UP"]) {
-            lYValue += 100
-        }
-        if (INPUT_PACKET["L_STICK"]["LS_DOWN"]) {
-            lYValue -= 100
-        }
-        INPUT_PACKET["L_STICK"]["X_VALUE"] = lXValue
-        INPUT_PACKET["L_STICK"]["Y_VALUE"] = lYValue
-
-        // Calculating left x/y stick values
-        rXValue = 0
-        rYValue = 0
-        if (INPUT_PACKET["R_STICK"]["RS_LEFT"]) {
-            rXValue -= 100
-        }
-        if (INPUT_PACKET["R_STICK"]["RS_RIGHT"]) {
-            rXValue += 100
-        }
-        if (INPUT_PACKET["R_STICK"]["RS_UP"]) {
-            rYValue += 100
-        }
-        if (INPUT_PACKET["R_STICK"]["RS_DOWN"]) {
-            rYValue -= 100
-        }
-        INPUT_PACKET["R_STICK"]["X_VALUE"] = rXValue
-        INPUT_PACKET["R_STICK"]["Y_VALUE"] = rYValue
+        updateKeyboardSticks();
     } else if (INPUT_DEVICE == InputDevice.GAMEPAD) {
         updateGamepadInput();
     }
@@ -639,10 +678,7 @@ function eventLoop() {
     // Only send packet if it's not a duplicate of previous.
     // We can do this since NXBT will hold the previously sent value
     // until we send it a new one.
-    if (JSON.stringify(INPUT_PACKET) !== JSON.stringify(INPUT_PACKET_OLD)) {
-        socket.emit('input', JSON.stringify([NXBT_CONTROLLER_INDEX, INPUT_PACKET]));
-        INPUT_PACKET_OLD = JSON.parse(JSON.stringify(INPUT_PACKET));
-    }
+    sendInputIfChanged();
 
     updateGamepadDisplay()
 
@@ -667,7 +703,7 @@ function eventLoop() {
 
 function sendMacro() {
     let macro = HTML_MACRO_TEXT.value.toUpperCase();
-    socket.emit('macro', JSON.stringify([NXBT_CONTROLLER_INDEX, macro]));
+    socket.emit('macro', [NXBT_CONTROLLER_INDEX, macro]);
 }
 
 /**********************************************/

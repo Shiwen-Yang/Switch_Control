@@ -10,6 +10,12 @@ pip install nxbt
 
 Python 3.11 or newer is required.
 
+On Linux and macOS, `pip install "nxbt[fast]"` also installs
+[uvloop](https://github.com/MagicStack/uvloop). NXBT uses it automatically.
+It keeps the 5 ms Switch 2 report loop closer to schedule (in testing,
+median timer lateness dropped from about 0.7 ms to 0.2 ms). Set
+`NXBT_NO_UVLOOP=1` to turn it off.
+
 ## Choosing a radio
 
 NXBT drives the Bluetooth controller directly through

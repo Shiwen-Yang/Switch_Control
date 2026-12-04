@@ -10,6 +10,7 @@ Transport specs are Bumble's (https://google.github.io/bumble/transports/):
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -48,3 +49,59 @@ def controller_address(device: Device) -> str:
     """The radio's public BD_ADDR as AA:BB:CC:DD:EE:FF."""
     addr: Address = device.public_address
     return addr.to_string(with_type_qualifier=False)
+
+
+def link_backlog(device: Device, connection) -> int:
+    """Data packets queued in the host or in flight to the radio.
+
+    Bumble's queue is unbounded, so profiles check this before sending an
+    input report and skip it if the radio is behind (latest state wins).
+    """
+    try:
+        host_conn = device.host.connections.get(connection.handle)
+        return host_conn.acl_packet_queue.pending if host_conn else 0
+    except AttributeError:
+        return 0
+
+
+async def wait_any(*events, timeout: float) -> None:
+    """Wait until any of ``events`` is set or ``timeout`` seconds pass."""
+    if any(e.is_set() for e in events):
+        return
+    if timeout <= 0:
+        await asyncio.sleep(0)
+        return
+    loop = asyncio.get_running_loop()
+    fut = loop.create_future()
+
+    def wake(*_):
+        if not fut.done():
+            fut.set_result(None)
+
+    handle = loop.call_later(timeout, wake)
+    waiters = [loop.create_task(e.wait()) for e in events]
+    for w in waiters:
+        w.add_done_callback(wake)
+    try:
+        await fut
+    finally:
+        handle.cancel()
+        for w in waiters:
+            w.cancel()
+
+
+def new_event_loop() -> asyncio.AbstractEventLoop:
+    """uvloop when installed (``pip install nxbt[fast]``), else the default loop.
+
+    uvloop wakes timers about 0.5 ms closer to schedule, which matters at the
+    Switch 2's 5 ms report interval.
+    """
+    if os.environ.get("NXBT_NO_UVLOOP") != "1":
+        try:
+            import uvloop
+        except ImportError:
+            pass
+        else:
+            return uvloop.new_event_loop()
+    return asyncio.new_event_loop()
+

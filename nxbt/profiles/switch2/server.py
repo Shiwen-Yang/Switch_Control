@@ -15,7 +15,8 @@ from bumble.gatt import Characteristic, CharacteristicValue, Descriptor, Service
 from bumble.hci import OwnAddressType
 
 from ...core.controller import ConnectionState, VirtualController
-from ...radio import controller_address, state_dir
+from ...radio import controller_address, link_backlog, state_dir, wait_any
+from ..switch1.server import _SkipStats
 from .protocol import (Bond, Switch2Protocol, advertising_data, scan_response_data)
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,8 @@ EXPECTED_HANDLES = {
 }
 
 DEVICE_NAME = "Pro Controller"
+MIN_REPORT_GAP = 0.004  # seconds; the console polls every 5 ms at best
+MAX_BACKLOG = 2         # skip an input report if this many packets are queued
 # If the console rejects our LTK, flip this to try the other byte order
 # (the research leaves it slightly uncertain).
 LTK_REVERSED = os.environ.get("NXBT_S2_LTK_REVERSED") == "1"
@@ -254,27 +257,35 @@ class Switch2Profile:
 
     async def _stream(self) -> None:
         loop = asyncio.get_running_loop()
-        next_tick = loop.time()
+        changed = self.controller.input_changed
+        stats = _SkipStats()
         announced = False
+        last_sent = 0.0
         while not self._disconnected.is_set():
             conn = self.connection
-            interval = max(0.005, conn.parameters.connection_interval / 1000) if conn else 0.015
-            if self._streaming:
-                if not announced:
-                    announced = True
-                    self.controller.set_state(
-                        ConnectionState.CONNECTED,
-                        player=_player(self.protocol.player_lights or 0x01))
+            interval = max(MIN_REPORT_GAP, conn.parameters.connection_interval / 1000) if conn else 0.015
+            if not self._streaming:
+                await wait_any(self._disconnected, timeout=interval)
+                continue
+            if not announced:
+                announced = True
+                self.controller.set_state(
+                    ConnectionState.CONNECTED,
+                    player=_player(self.protocol.player_lights or 0x01))
+            if link_backlog(self.device, conn) >= MAX_BACKLOG:
+                stats.skip(loop.time())  # radio is behind: drop, newest state goes next
+            else:
+                changed.clear()
                 report = self.protocol.input_report(self.controller.current())
                 try:
                     await self.device.notify_subscriber(conn, self.input, report)
                 except Exception as e:  # noqa: BLE001
                     logger.debug("notify failed: %s", e)
-            next_tick = max(next_tick + interval, loop.time())
-            try:
-                await asyncio.wait_for(self._disconnected.wait(), next_tick - loop.time())
-            except asyncio.TimeoutError:
-                pass
+                last_sent = loop.time()
+            # Keep-alive at the connection interval; on input change send
+            # early, but never faster than MIN_REPORT_GAP.
+            await wait_any(self._disconnected, timeout=last_sent + MIN_REPORT_GAP - loop.time())
+            await wait_any(self._disconnected, changed, timeout=last_sent + interval - loop.time())
         logger.info("Console disconnected")
 
 

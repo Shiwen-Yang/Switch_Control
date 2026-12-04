@@ -65,17 +65,24 @@ async def test_create_input_macro_shutdown(runtime, console):
         c, events = await client_for(server)
         await c.emit("web_create_pro_controller", console)
         index = await next_event(events, "create_pro_controller")
-        await asyncio.sleep(0.1)
-        await c.emit("state")
-        state = await next_event(events, "state")
+        # State is pushed on change; no polling needed.
+        while True:
+            state = await next_event(events, "state")
+            if state.get(str(index), {}).get("state") == "connecting":
+                break
         assert state[str(index)]["console"] == console
-        assert state[str(index)]["state"] == "connecting"
+        await c.emit("state")  # polling still works
+        assert str(index) in await next_event(events, "state")
 
-        await c.emit("input", json.dumps([index, {"A": True, "C": True, "LS_PRESS": True}]))
+        # Native arrays (current page) and JSON strings (0.x clients) both work.
+        await c.emit("input", [index, {"A": True, "C": True, "LS_PRESS": True}])
         await asyncio.sleep(0.05)
         assert runtime.controller(index).current().buttons == {Button.A, Button.C, Button.L_STICK_PRESS}
+        await c.emit("input", json.dumps([index, {"B": True}]))
+        await asyncio.sleep(0.05)
+        assert runtime.controller(index).current().buttons == {Button.B}
 
-        await c.emit("macro", json.dumps([index, "NOT_A_BUTTON 0.1s"]))
+        await c.emit("macro", [index, "NOT_A_BUTTON 0.1s"])
         assert "Macro error" in await next_event(events, "error")
 
         # Only one controller per radio
@@ -83,7 +90,8 @@ async def test_create_input_macro_shutdown(runtime, console):
         assert "already running" in await next_event(events, "error")
 
         await c.emit("shutdown", index)
-        await asyncio.sleep(0.05)
+        while await next_event(events, "state") != {}:
+            pass
         assert runtime.state() == {}
         await c.disconnect()
 
