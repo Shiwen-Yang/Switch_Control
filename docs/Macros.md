@@ -67,7 +67,8 @@ LOOP 100
     0.1s
 ```
 
-Nested loops are also supported.
+Loop bodies are recognised by indentation (tabs or spaces), so any
+consistent indent works. Nested loops are also supported.
 
 ```
 LOOP 100
@@ -106,4 +107,17 @@ DPAD_LEFT | Left Button on the DPad
 JCR_SR | Right Joy-Con SR
 JCR_SL | Right Joy-Con SL
 L | Upper Left Shoulder Trigger
-ZL | Lower Left Should Trigger
+ZL | Lower Left Shoulder Trigger
+C | C Button (Switch 2 native mode only)
+GL | Left grip button (Switch 2 native mode only)
+GR | Right grip button (Switch 2 native mode only)
+
+The Joy-Con rail buttons (`JCL_*`, `JCR_*`) only exist in Switch 1 mode, and
+the C/GL/GR buttons only in Switch 2 native mode. Each mode ignores the
+other's buttons.
+
+## Errors
+
+NXBT checks a macro before it runs it. An unknown button, a stick position
+that isn't `+xxx+yyy`, a line without a trailing duration (like `A 0.1`), or a
+`LOOP` with no indented lines is reported in the webapp and nothing runs.

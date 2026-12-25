@@ -634,3 +634,18 @@ Error Display Stying
     display: inline;
     color: #d9dada;
 }
+
+.controller-option small {
+    display: block;
+    margin: 0.75rem 1.25rem 0 1.25rem;
+    font-weight: 400;
+    text-transform: none;
+    opacity: 0.75;
+    line-height: 1.35;
+}
+
+#pairing-hint {
+    margin: 1rem 0 0 0;
+    padding: 0.75rem 1rem;
+    text-align: center;
+}

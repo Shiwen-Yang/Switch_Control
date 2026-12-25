@@ -1,12 +1,8 @@
-from .controller import ControllerServer
-from .controller import ControllerProtocol
-from .controller import SwitchReportParser
-from .controller import SwitchResponses
-from .controller import Controller
-from .bluez import *
-from .nxbt import Nxbt
-from .nxbt import Buttons
-from .nxbt import Sticks
-from .nxbt import JOYCON_L
-from .nxbt import JOYCON_R
-from .nxbt import PRO_CONTROLLER
+"""NXBT: emulate Nintendo Switch / Switch 2 controllers with any Bluetooth radio."""
+from .core import Button, InputState, MacroError, parse_macro
+from .core.controller import ConnectionState, VirtualController
+
+__version__ = "1.0.0.dev0"
+
+__all__ = ["Button", "InputState", "MacroError", "parse_macro",
+           "ConnectionState", "VirtualController"]
